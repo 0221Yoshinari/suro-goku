@@ -481,13 +481,13 @@ async def auth_middleware(request: Request, call_next):
         return denial
     if kind == "member_inactive" and path not in _BILLING_PATHS:
         detail = getattr(request.state, "member_block_detail", "") or "利用権限がありません"
-        if path.startswith("/api/") or _wants_json(request):
+        if path.startswith("/api/"):
             return JSONResponse({"detail": detail}, status_code=403, headers={"Cache-Control": "no-store"})
         response = RedirectResponse("/billing", status_code=303)
         response.headers["Cache-Control"] = "no-store"
         return response
     if kind == "anonymous":
-        if path.startswith("/api/") or _wants_json(request):
+        if path.startswith("/api/"):
             return JSONResponse({"detail": "ログインが必要です"}, status_code=401, headers={"Cache-Control": "no-store"})
         target = path
         if request.url.query:
@@ -726,7 +726,7 @@ def _access_kind(request: Request) -> tuple[str, Response | None]:
 
 def _member_denied(request: Request, detail: str, status_code: int) -> Response:
     path = request.url.path
-    if path.startswith("/api/") or _wants_json(request):
+    if path.startswith("/api/"):
         return JSONResponse({"detail": detail}, status_code=status_code, headers={"Cache-Control": "no-store"})
     target = path
     if request.url.query:
@@ -821,11 +821,6 @@ def billing_get(request: Request) -> Response:
         .replace("__ACTION__", action)
     )
     return HTMLResponse(body, headers={"Cache-Control": "no-store"})
-
-
-def _wants_json(request: Request) -> bool:
-    accept = (request.headers.get("accept") or "").lower()
-    return "application/json" in accept
 
 
 def _master_signing_key() -> bytes:

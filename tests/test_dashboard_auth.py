@@ -151,6 +151,15 @@ class DashboardAuthTest(unittest.TestCase):
         self.assertEqual(status, 303)
         self.assertIn("/login", headers["location"])
 
+        status, headers, body, _cookies = self.call(
+            "GET",
+            "/",
+            headers={"Accept": "application/json"},
+        )
+        self.assertEqual(status, 303)
+        self.assertIn("/login", headers["location"])
+        self.assertNotIn("detail", body)
+
         status, _headers, body, _cookies = self.call("GET", "/api/judgments")
         self.assertEqual(status, 401)
         self.assertEqual(json.loads(body)["detail"], "ログインが必要です")

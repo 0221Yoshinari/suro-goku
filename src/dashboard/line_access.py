@@ -526,11 +526,7 @@ def _liff_html(liff_id: str) -> str:
 
 
 def _wants_json(request: Request) -> bool:
-    path = request.url.path
-    if path.startswith("/api/"):
-        return True
-    accept = (request.headers.get("accept") or "").lower()
-    return "application/json" in accept
+    return request.url.path.startswith("/api/")
 
 
 def _session_max_age() -> int:

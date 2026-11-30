@@ -236,6 +236,9 @@ async def disable_cache(request: Request, call_next):
     response.headers.setdefault("X-Frame-Options", "DENY")
     response.headers.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
     response.headers.setdefault("X-Robots-Tag", "noindex, nofollow")
+    content_type = (response.headers.get("content-type") or "").lower()
+    if content_type.startswith("application/json") and "charset" not in content_type:
+        response.headers["content-type"] = "application/json; charset=utf-8"
     return response
 
 
