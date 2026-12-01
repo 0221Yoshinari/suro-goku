@@ -92,7 +92,7 @@ def _engine():
         pool_pre_ping=True,
         pool_size=2,
         max_overflow=1,
-        connect_args={"connect_timeout": 5},
+        connect_args={"connect_timeout": 5, "prepare_threshold": None},
     )
     return _ENGINE
 
