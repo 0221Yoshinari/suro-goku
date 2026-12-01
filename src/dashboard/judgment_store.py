@@ -14,6 +14,7 @@ from typing import Any
 
 _ENGINE = None
 _READY = False
+_RESET_LOCK = threading.Lock()
 # 県ごとの判定JSONは大きい。画面が連続で開いても、同じ秒数のあいだは再読込しない。
 _DURABLE_TTL_SECONDS = 180.0
 _CACHE_LOCK = threading.Lock()
@@ -55,11 +56,11 @@ _SCHEMA_SQL = (
 def _postgres_url() -> str:
     if os.getenv("PYTEST_CURRENT_TEST") and not os.getenv("JUDGMENT_STORE_FORCE"):
         return ""
-    raw = (os.getenv("DATABASE_URL") or "").strip()
-    if len(raw) >= 2 and raw[0] == raw[-1] and raw[0] in {'"', "'"}:
-        raw = raw[1:-1].strip()
-    if raw.startswith("postgres://") or raw.startswith("postgresql://"):
-        return raw
+    from src.dashboard.square_members import _database_url
+
+    url = _database_url()
+    if url.startswith("postgres"):
+        return url
     return ""
 
 
@@ -77,6 +78,13 @@ def _normalize_postgres_url(url: str) -> str:
     return url
 
 
+def _reset_connection() -> None:
+    global _ENGINE, _READY
+    with _RESET_LOCK:
+        _ENGINE = None
+        _READY = False
+
+
 def _engine():
     global _ENGINE
     url = _postgres_url()
@@ -84,16 +92,10 @@ def _engine():
         return None
     if _ENGINE is not None:
         return _ENGINE
-    from sqlalchemy import create_engine
+    from src.dashboard.square_members import _engine as member_engine
 
-    # 無料枠は 512MB。接続を溜めると、県の組み立てと同時にメモリを押す。
-    _ENGINE = create_engine(
-        _normalize_postgres_url(url),
-        pool_pre_ping=True,
-        pool_size=2,
-        max_overflow=1,
-        connect_args={"connect_timeout": 5, "prepare_threshold": None},
-    )
+    # 会員台帳と同じ接続を使い、Render の Postgres 設定差で落ちないようにする。
+    _ENGINE = member_engine(url)
     return _ENGINE
 
 
@@ -106,9 +108,14 @@ def _ensure() -> bool:
         return True
     from sqlalchemy import text
 
-    with engine.begin() as connection:
-        for statement in _SCHEMA_SQL:
-            connection.execute(text(statement))
+    try:
+        with engine.begin() as connection:
+            for statement in _SCHEMA_SQL:
+                connection.execute(text(statement))
+    except Exception as exc:
+        print(f"判定台帳の初期化に失敗しました: {type(exc).__name__}: {exc}", flush=True)
+        _reset_connection()
+        return False
     _READY = True
     return True
 
@@ -192,7 +199,8 @@ def save_durable(payload: dict[str, Any], prefecture: str) -> bool:
                 },
             )
     except Exception as exc:
-        print(f"判定の永続保存に失敗しました: {type(exc).__name__}", flush=True)
+        print(f"判定の永続保存に失敗しました: {type(exc).__name__}: {exc}", flush=True)
+        _reset_connection()
         return False
     _cache_replace((prefecture or "").strip().lower(), body)
     saved_prefecture = (prefecture or "").strip().lower()
@@ -357,18 +365,30 @@ def ledger_health() -> dict[str, Any]:
     """判定台帳が読めるかだけを見る。本文は読まない。"""
     if not durable_enabled():
         return {"enabled": False}
-    try:
+    last_error = ""
+
+    def probe() -> int:
+        nonlocal last_error
         if not _ensure():
-            return {"enabled": True, "ok": False, "reason": "schema"}
+            last_error = "schema"
+            raise RuntimeError("schema")
         from sqlalchemy import text
 
         with _engine().connect() as connection:
-            total = int(
+            return int(
                 connection.execute(text("SELECT COUNT(*) AS n FROM hall_judgments")).mappings().one()["n"]
             )
-    except Exception as exc:
-        return {"enabled": True, "ok": False, "reason": type(exc).__name__}
-    return {"enabled": True, "ok": True, "hall_rows": total}
+
+    for attempt in range(2):
+        try:
+            total = probe()
+            return {"enabled": True, "ok": True, "hall_rows": total}
+        except Exception as exc:
+            last_error = f"{type(exc).__name__}: {str(exc)[:160]}"
+            if attempt == 0:
+                _reset_connection()
+                continue
+    return {"enabled": True, "ok": False, "reason": last_error or "unknown"}
 
 
 def load_hall_payload(hall_name: str) -> dict[str, Any] | None:
