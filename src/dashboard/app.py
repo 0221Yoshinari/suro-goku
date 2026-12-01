@@ -521,6 +521,12 @@ def health() -> JSONResponse:
         body["snapshots"] = health_snapshot()
     except Exception:
         body["snapshots"] = {"enabled": False, "building": [], "ready": []}
+    try:
+        from src.dashboard.judgment_store import ledger_health
+
+        body["judgment_ledger"] = ledger_health()
+    except Exception:
+        body["judgment_ledger"] = {"enabled": False, "ok": False}
     return JSONResponse(body)
 
 
@@ -720,6 +726,8 @@ async def receive_hall_judgment(request: Request) -> JSONResponse:
         store_hall_payload(body)
     except ValueError as exc:
         return JSONResponse({"detail": str(exc)}, status_code=400)
+    except RuntimeError as exc:
+        return JSONResponse({"detail": str(exc)}, status_code=503, headers={"Cache-Control": "no-store"})
     return JSONResponse({"ok": True, "hall_name": body.get("hall_name")})
 
 

@@ -55,9 +55,11 @@ _SCHEMA_SQL = (
 def _postgres_url() -> str:
     if os.getenv("PYTEST_CURRENT_TEST") and not os.getenv("JUDGMENT_STORE_FORCE"):
         return ""
-    url = (os.getenv("DATABASE_URL") or "").strip()
-    if url.startswith("postgres://") or url.startswith("postgresql://"):
-        return url
+    raw = (os.getenv("DATABASE_URL") or "").strip()
+    if len(raw) >= 2 and raw[0] == raw[-1] and raw[0] in {'"', "'"}:
+        raw = raw[1:-1].strip()
+    if raw.startswith("postgres://") or raw.startswith("postgresql://"):
+        return raw
     return ""
 
 
@@ -333,38 +335,40 @@ def receipt_counts(prefecture: str) -> dict[str, Any] | None:
 
         engine = _engine()
         with engine.connect() as connection:
-            try:
-                rows = connection.execute(text(_RECEIPT_SQL), {"prefecture": wanted}).mappings().all()
-                exact = True
-            except Exception:
-                connection.rollback()
-                rows = connection.execute(text(_RECEIPT_NAMES_SQL), {"prefecture": wanted}).mappings().all()
-                exact = False
+            rows = connection.execute(text(_RECEIPT_NAMES_SQL), {"prefecture": wanted}).mappings().all()
     except Exception as exc:
         print(f"判定件数の読み込みに失敗しました: {type(exc).__name__}", flush=True)
         return None
-    halls: list[str] = []
-    machine_count = 0
-    fetched_at = ""
-    for row in rows:
-        name = str(row.get("hall_name") or "").strip()
-        if name:
-            halls.append(name)
-        if exact:
-            machine_count += int(row.get("machine_count") or 0)
-            fetched_at = max(fetched_at, str(row.get("fetched_at") or ""))
-    if not exact:
-        machine_count = len(halls)
+    halls = [str(row.get("hall_name") or "").strip() for row in rows]
+    halls = [name for name in halls if name]
     return {
         "ok": True,
         "prefecture": wanted,
-        "machine_count": machine_count,
+        "machine_count": len(halls),
         "hall_count": len(halls),
         "halls": halls,
-        "fetched_at": fetched_at or None,
+        "fetched_at": None,
         "durable": True,
         "durable_halls": len(halls),
     }
+
+
+def ledger_health() -> dict[str, Any]:
+    """判定台帳が読めるかだけを見る。本文は読まない。"""
+    if not durable_enabled():
+        return {"enabled": False}
+    try:
+        if not _ensure():
+            return {"enabled": True, "ok": False, "reason": "schema"}
+        from sqlalchemy import text
+
+        with _engine().connect() as connection:
+            total = int(
+                connection.execute(text("SELECT COUNT(*) AS n FROM hall_judgments")).mappings().one()["n"]
+            )
+    except Exception as exc:
+        return {"enabled": True, "ok": False, "reason": type(exc).__name__}
+    return {"enabled": True, "ok": True, "hall_rows": total}
 
 
 def load_hall_payload(hall_name: str) -> dict[str, Any] | None:

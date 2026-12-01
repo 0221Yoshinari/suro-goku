@@ -104,9 +104,9 @@ class JudgmentSyncTest(unittest.TestCase):
         self.assertEqual(body["machine_count"], 3)
         self.assertEqual(body["halls"], ["テスト店"])
 
-    def test_receipt_sql_leaves_the_payload_on_the_database(self) -> None:
-        self.assertNotIn("SELECT payload", judgment_store._RECEIPT_SQL)
-        self.assertIn("jsonb_array_length", judgment_store._RECEIPT_SQL)
+    def test_receipt_sql_reads_names_only(self) -> None:
+        self.assertNotIn("SELECT payload", judgment_store._RECEIPT_NAMES_SQL)
+        self.assertIn("hall_name", judgment_store._RECEIPT_NAMES_SQL)
 
     def test_digit_summary_is_reused_for_the_same_hall(self) -> None:
         payload = {

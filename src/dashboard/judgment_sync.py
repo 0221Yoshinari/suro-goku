@@ -68,9 +68,11 @@ def store_hall_payload(payload: dict[str, Any], output_dir: Path | None = None) 
     dest.write_text(json.dumps(body, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     marker = dest.parents[2] / ".sync-mtime"
     marker.write_text(str(time.time()), encoding="utf-8")
-    from src.dashboard.judgment_store import save_durable
+    from src.dashboard.judgment_store import durable_enabled, save_durable
 
-    save_durable(body, str(body.get("prefecture") or ""))
+    prefecture = str(body.get("prefecture") or "").strip().lower()
+    if durable_enabled() and not save_durable(body, prefecture):
+        raise RuntimeError("判定の永続保存に失敗しました")
     return dest
 
 
@@ -426,6 +428,11 @@ def push_hall_payload(payload: dict[str, Any]) -> bool:
         return False
     body = dict(payload)
     body.pop("results", None)
+    name = str(body.get("hall_name") or "").strip()
+    if name and not body.get("prefecture"):
+        hall = hall_by_name(name)
+        if hall and hall.prefecture:
+            body["prefecture"] = hall.prefecture
     request = urllib.request.Request(
         url + SYNC_PATH,
         data=json.dumps(body, ensure_ascii=False, separators=(",", ":")).encode("utf-8"),
