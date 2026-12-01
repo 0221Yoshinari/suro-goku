@@ -95,6 +95,14 @@ async def _lifespan(_app):
 
     init_member_store()
     ledger = init_square_store()
+    from src.dashboard.judgment_store import durable_enabled, last_schema_error
+    from src.dashboard.judgment_store import _ensure as ensure_judgment_store
+
+    if durable_enabled():
+        if ensure_judgment_store():
+            print("判定台帳の Postgres を初期化しました。", flush=True)
+        else:
+            print(f"判定台帳の Postgres を初期化できませんでした: {last_schema_error()}", flush=True)
     print("ツールのログインは、登録メールアドレスです。", flush=True)
     if ledger != "postgres":
         print(

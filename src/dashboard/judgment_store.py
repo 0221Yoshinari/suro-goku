@@ -15,6 +15,7 @@ from typing import Any
 _ENGINE = None
 _READY = False
 _RESET_LOCK = threading.Lock()
+_LAST_ERROR = ""
 # 県ごとの判定JSONは大きい。画面が連続で開いても、同じ秒数のあいだは再読込しない。
 _DURABLE_TTL_SECONDS = 180.0
 _CACHE_LOCK = threading.Lock()
@@ -100,24 +101,35 @@ def _engine():
 
 
 def _ensure() -> bool:
-    global _READY
-    engine = _engine()
-    if engine is None:
+    global _READY, _LAST_ERROR
+    url = _postgres_url()
+    if not url:
         return False
     if _READY:
         return True
     from sqlalchemy import text
+    from src.dashboard.square_members import _ensure_postgres
 
     try:
-        with engine.begin() as connection:
-            for statement in _SCHEMA_SQL:
-                connection.execute(text(statement))
+        _ensure_postgres(url)
+        engine = _engine()
+        if engine is None:
+            _LAST_ERROR = "engine"
+            return False
+        with engine.connect() as connection:
+            connection.execute(text("SELECT 1 FROM hall_judgments LIMIT 1"))
     except Exception as exc:
-        print(f"判定台帳の初期化に失敗しました: {type(exc).__name__}: {exc}", flush=True)
+        _LAST_ERROR = f"{type(exc).__name__}: {exc}"
+        print(f"判定台帳の初期化に失敗しました: {_LAST_ERROR}", flush=True)
         _reset_connection()
         return False
     _READY = True
+    _LAST_ERROR = ""
     return True
+
+
+def last_schema_error() -> str:
+    return _LAST_ERROR
 
 
 def clear_durable_cache() -> None:
@@ -370,8 +382,8 @@ def ledger_health() -> dict[str, Any]:
     def probe() -> int:
         nonlocal last_error
         if not _ensure():
-            last_error = "schema"
-            raise RuntimeError("schema")
+            last_error = _LAST_ERROR or "schema"
+            raise RuntimeError(last_error)
         from sqlalchemy import text
 
         with _engine().connect() as connection:

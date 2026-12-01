@@ -108,6 +108,29 @@ CREATE TABLE IF NOT EXISTS square_events (
 );
 CREATE INDEX IF NOT EXISTS square_members_email_idx ON square_members (email);
 CREATE INDEX IF NOT EXISTS square_members_line_user_idx ON square_members (line_user_id);
+CREATE TABLE IF NOT EXISTS hall_judgments (
+  hall_name TEXT PRIMARY KEY,
+  prefecture TEXT NOT NULL DEFAULT '',
+  payload TEXT NOT NULL,
+  updated_at BIGINT NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS hall_judgments_prefecture_hall_idx
+  ON hall_judgments (prefecture, hall_name);
+CREATE TABLE IF NOT EXISTS prefecture_snapshots (
+  prefecture TEXT PRIMARY KEY,
+  source_stamp TEXT NOT NULL DEFAULT '',
+  events_mtime DOUBLE PRECISION NOT NULL DEFAULT 0,
+  judged_at TEXT NOT NULL DEFAULT '',
+  fetched_at TEXT NOT NULL DEFAULT '',
+  events_updated_at TEXT NOT NULL DEFAULT '',
+  machine_count INTEGER NOT NULL DEFAULT 0,
+  unit_count INTEGER NOT NULL DEFAULT 0,
+  lineup_ready BOOLEAN NOT NULL DEFAULT FALSE,
+  payload_bytes INTEGER NOT NULL DEFAULT 0,
+  build_ms INTEGER NOT NULL DEFAULT 0,
+  generated_at BIGINT NOT NULL DEFAULT 0,
+  payload TEXT NOT NULL
+);
 """
 # ツールを開くたびに会員全員を引き直すと、判定APIの前に待ちが出る。
 _MEMBER_CACHE_TTL_SECONDS = 15.0
