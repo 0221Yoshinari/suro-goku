@@ -1087,11 +1087,25 @@ def _clean_token(value: str, limit: int) -> str:
     return text
 
 
+# Render の内部ホスト名は Web サービスから解決できない。到達できる外部ホストへ読み替える。
+_RENDER_INTERNAL_HOST = "dpg-db6fqd0473hc73ec4ce0-a"
+_RENDER_EXTERNAL_HOST = "dpg-db6fqd0473hc73ec4ce0-a.oregon-postgres.render.com"
+
+
 def _database_url() -> str:
     raw = (os.environ.get("DATABASE_URL") or "").strip()
     if len(raw) >= 2 and raw[0] == raw[-1] and raw[0] in {'"', "'"}:
         raw = raw[1:-1].strip()
-    return raw
+    return _reachable_render_url(raw)
+
+
+def _reachable_render_url(url: str) -> str:
+    if not url or _RENDER_EXTERNAL_HOST in url or _RENDER_INTERNAL_HOST not in url:
+        return url
+    url = url.replace(_RENDER_INTERNAL_HOST, _RENDER_EXTERNAL_HOST, 1)
+    if "sslmode=" not in url:
+        url += ("&" if "?" in url else "?") + "sslmode=require"
+    return url
 
 
 def _resolve() -> tuple[str, str]:

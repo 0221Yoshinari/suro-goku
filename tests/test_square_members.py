@@ -185,6 +185,23 @@ class SquareLedgerTest(unittest.TestCase):
             self.assertEqual(describe_backend(), "postgres")
         self.assertEqual(describe_backend(), "sqlite")
 
+    def test_render_internal_host_uses_the_reachable_external_host(self) -> None:
+        from src.dashboard.square_members import _database_url
+
+        internal = "postgres://user:pass@dpg-db6fqd0473hc73ec4ce0-a/suro"
+        with mock.patch.dict(os.environ, {"DATABASE_URL": internal}):
+            url = _database_url()
+        self.assertIn("@dpg-db6fqd0473hc73ec4ce0-a.oregon-postgres.render.com/", url)
+        self.assertIn("sslmode=require", url)
+        self.assertNotIn("@dpg-db6fqd0473hc73ec4ce0-a/", url)
+        external = (
+            "postgres://user:pass@dpg-db6fqd0473hc73ec4ce0-a.oregon-postgres.render.com/suro?sslmode=require"
+        )
+        with mock.patch.dict(os.environ, {"DATABASE_URL": external}):
+            self.assertEqual(_database_url(), external)
+        with mock.patch.dict(os.environ, {"DATABASE_URL": "postgresql://user:pass@db.internal:5432/suro"}):
+            self.assertEqual(_database_url(), "postgresql://user:pass@db.internal:5432/suro")
+
     def test_paid_invoice_converts_trial_and_zero_yen_does_not(self) -> None:
         record_line_signup(
             line_user_id="Uline123",
